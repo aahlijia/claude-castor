@@ -294,6 +294,11 @@ Implications for how you call the tool:
 If `gemini_status` shows `nvidia_nim: key set`, the `nim_*` tools can offload to
 NVIDIA's hosted models as well. Load their schemas with `ToolSearch` first.
 
+The user can switch the `nim_*` tools to Claude Haiku 5.5 with
+`/castor:backend haiku`. You call them the same way, but they then cost money,
+`gemini_*` calls are refused, and `model` must be left out. `nim_status` says
+which backend is active. Never flip the switch yourself.
+
 **NIM is not an agent.** It cannot read the repo, run commands, or follow
 imports — it only sees what you inline (`files`, `directory`, a diff, or text in
 the prompt). So pick the backend by the shape of the task:

@@ -18,10 +18,12 @@ from typing import Any
 
 MODULES = (
     "castor.app",
+    "castor.switch",
     "castor.common",
     "castor.logs",
     "castor.jobs",
     "castor.tools",
+    "castor.claude",
     "castor.agy.prompts",
     "castor.agy.cli",
     "castor.agy.tools",

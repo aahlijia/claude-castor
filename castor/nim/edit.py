@@ -39,9 +39,8 @@ from castor.nim.config import (
     NIM_DEFAULT_MAX_TOKENS,
     NIM_EDIT_PATCH_DAYS,
     NIM_EDIT_PATCH_DIR,
-    _nim_api_keys,
     _nim_env,
-    _nim_missing_key_error,
+    _nim_setup_error,
 )
 from castor.nim.edit_tools import (
     EditBlock,
@@ -749,6 +748,7 @@ def _edit_input_error(
     cwd: str,
     files: list[str] | None,
     must_cover: list[str] | None,
+    model: str | None = None,
 ) -> str | None:
     """The checks that need no NIM or dekko call: a bracketed error or None."""
     if not task.strip():
@@ -757,10 +757,7 @@ def _edit_input_error(
     if not Path(cwd).expanduser().is_dir():
         return f"[Error: cwd {cwd!r} is not a directory.]"
 
-    if not _nim_api_keys():
-        return _nim_missing_key_error()
-
-    return _edit_args_error(files, must_cover)
+    return _nim_setup_error(model) or _edit_args_error(files, must_cover)
 
 
 def _edit_task(
@@ -1251,7 +1248,7 @@ def _run_nim_edit(
     Returns:
         (result text, stats for the trace and the eval script).
     """
-    error = _edit_input_error(task, cwd, files, must_cover)
+    error = _edit_input_error(task, cwd, files, must_cover, model)
     if error:
         return error, _edit_base_stats()
 
@@ -1383,7 +1380,7 @@ def nim_edit_start(
         A message with the job id to pass to castor_poll, or a bracketed
         error for bad input.
     """
-    error = _edit_input_error(task, cwd, files, must_cover)
+    error = _edit_input_error(task, cwd, files, must_cover, model)
     if error:
         return error
 

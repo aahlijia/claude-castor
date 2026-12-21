@@ -140,6 +140,7 @@ over via the system keyring, so no extra steps are needed.
 |---|---|
 | `/castor:status` | Check Antigravity CLI installation and sign-in |
 | `/castor:nim-status` | Check the optional NVIDIA NIM backend (key, model, limits) |
+| `/castor:backend [haiku\|nim]` | Switch the `nim_*` tools between paid Claude Haiku 5.5 and free NIM ([setup](docs/nim.md#claude-haiku-switch)) |
 | `/castor:agents` | List agy's built-in specialized agents |
 | `/castor:auth` | Sign in to the Antigravity CLI |
 | `/castor:explore` | Full codebase exploration in agent mode |

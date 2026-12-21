@@ -6,6 +6,7 @@ Load the tool schema before calling — MCP tools are deferred and cannot be cal
 
 Call `nim_status` and report the result clearly:
 - If READY: confirm the base URL, default model, whether the default model is in the catalog, the client-side limits, this session's request counters, and any active rate-limit cooldown. Never print or ask for the API key.
+- If the report names Claude Haiku: the user has switched castor to it with `/castor:backend haiku`. Relay the model, this month's spend and the cap, or the error, and skip the NIM advice below.
 - If NOT CONFIGURED: tell the user to create a free key at https://build.nvidia.com/settings/api-keys and register it with the MCP server's environment (the key must never be passed as a tool argument):
 
       claude mcp add -s user claude-castor -e NVIDIA_API_KEY=nvapi-... -- /absolute/path/to/uv run --extra dekko --directory /absolute/path/to/claude-castor server.py

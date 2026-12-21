@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Claude Haiku switch.** `/castor:backend haiku` runs every `nim_*` tool on
+  Claude Haiku 5.5 with a Console API key (`CASTOR_CLAUDE_API_KEY`), under a
+  monthly spend cap ($5 by default); `/castor:backend nim` goes back to free
+  NIM. `gemini_*` model calls are refused while Haiku is on. Adds the
+  `anthropic` package.
 - **Review context built by Castor.** `nim_first_pass_review` now sends the
   numbered new-file lines around every hunk and where the functions the diff
   touches are used, so the model starts with what it used to spend most of its

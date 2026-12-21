@@ -90,6 +90,52 @@ All optional, set as environment variables on the MCP server:
 NVIDIA sets the real free-tier limits and they change; the defaults above are
 conservative guesses, so tune them to what your account shows.
 
+## Claude Haiku switch
+
+`/castor:backend haiku` moves every `nim_*` tool to Claude Haiku 5.5 on the
+Anthropic API. `/castor:backend nim` moves them back, and `/castor:backend`
+alone says which one is active. The tools keep their names and arguments, so
+nothing that calls them has to change. NIM is the default.
+
+**This costs money.** Haiku 5.5 is $0.10 per million input tokens and $0.50 per
+million output tokens, and five times that for prompts over 100,000 tokens.
+Castor stops at a monthly cap, $5 unless you change it. `nim_status` shows the
+month's spend. Everything a tool inlines goes to Anthropic instead of NVIDIA.
+
+Setup:
+
+1. Create a key at <https://platform.claude.com/settings/keys> and add it to
+   the MCP server's environment as `CASTOR_CLAUDE_API_KEY`, next to the NVIDIA
+   key. Castor never reads `ANTHROPIC_API_KEY`.
+2. If castor was registered before this command existed, copy the slash
+   commands again. `install.py` stops when the server is already registered, so
+   run only that part, from the castor folder:
+   `python3 -c "import install; install.install_commands()"`
+3. Restart Claude Code, then run `/castor:backend haiku` and
+   `/castor:nim-status`.
+
+What to expect while it is on:
+
+- The flip applies at once to every project and open session on the machine.
+  An agent run already going on NIM finishes there. A Haiku run stops at its
+  next request when you flip back.
+- `gemini_*` model calls are refused, and so is a `model` argument naming an
+  NVIDIA model.
+- The `CASTOR_NIM_*` model settings are ignored, and so is `temperature`, which
+  Haiku 5.5 does not accept.
+- A request that would pass the cap is refused before it is sent. Several
+  sessions running at once can pass it by the few cents they have in flight. A
+  request that times out is counted at the most it could have cost.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `CASTOR_CLAUDE_API_KEY` | none | Anthropic Console API key |
+| `CASTOR_CLAUDE_MONTHLY_CAP` | `5` | Dollars per calendar month, all sessions together; `0` blocks every request |
+| `CASTOR_CLAUDE_BASE_URL` | `https://api.anthropic.com` | Endpoint (https only; http allowed for localhost) |
+
+The switch is the file `~/.cache/claude-castor/backend`. Spend is logged per
+request in `~/.cache/claude-castor/claude-usage/`, with no prompt text.
+
 ## Resilience
 
 Retryable failures (429, 5xx, network errors, one timeout) are retried with
