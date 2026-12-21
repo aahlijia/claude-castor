@@ -638,7 +638,7 @@ def _claude_status(verify: bool) -> str:
         return f"NOT READY: [Claude is refusing to spend: {exc}.]"
 
     return (
-        f"READY — Claude Haiku{'' if verify else ' (key not verified)'}\n"
+        f"READY: Claude Haiku{'' if verify else ' (key not verified)'}\n"
         f"model: {claude.CLAUDE_MODEL}\n"
         f"base_url: {claude.base_url()}\n"
         f"spent_this_month: {spend} (cap: {claude.CAP_ENV})\n"
