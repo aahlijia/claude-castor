@@ -112,4 +112,14 @@ uv run --with pytest --with httpx --with fastmcp pytest tests
 ```
 
 The version string lives only in `pyproject.toml`. Work happens on `develop`.
+
+To release, once the release checks in `docs/development.md` pass:
+
+1. On `develop`, bump `pyproject.toml` and date the changelog section, then
+   commit as `chore(release): version X` and push.
+2. Open a PR from `develop` to `main` with that changelog section as the body.
+3. Merge it with a merge commit: `chore(release): version X (Merge PR #N)`.
+4. Tag that merge commit `vX` (annotated), push the tag, then run
+   `gh release create vX` with the same notes.
+
 Evals, release surface checks and the roadmap are in `docs/development.md`.
