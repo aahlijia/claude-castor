@@ -1651,6 +1651,31 @@ def test_verdict_rows_long_name_splits_on_stamp():
     assert rows[0].name == name and rows[0].detail == "3 of 3 trials"
 
 
+def test_verdict_rows_reads_a_row_with_output_before_its_stamp():
+    lines = _verdict_log(
+        [
+            ("PASS", "a", "ok"),
+            ("trial 1", None),
+            ("FAIL", "consoles clean", "host: 2 warnings"),
+        ]
+    )
+    lines[-1:-1] = ["8727:[Gunk] no stage view [warning]", "", "more"]
+    row = server._verdict_rows(lines)[-1]
+    assert (row.name, row.status) == ("consoles clean", "FAIL")
+    assert row.detail == "host: 2 warnings"
+    assert row.line == 4 and row.block == (3, 3)
+
+
+def test_verdict_rows_never_takes_the_row_of_an_earlier_stamp():
+    lines = [
+        *_verdict_log([("FAIL", "x", "first run")]),
+        "output, but no verdict line",
+        "@case 1700000001 FAIL x",
+    ]
+    rows = server._verdict_rows(lines)
+    assert [r.detail for r in rows] == ["first run"]
+
+
 def test_verdict_rows_normalises_not_assessed():
     lines = _verdict_log([("NOT ASSESSED", "x", "pre not met")])
     rows = server._verdict_rows(lines)

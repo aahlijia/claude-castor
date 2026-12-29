@@ -114,6 +114,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `list_dir` hides `.meta` files. In a Unity project they had crowded the
   code out of the file list. A path named directly is still readable.
 
+### Fixed
+
+- **Failing rows no longer vanish.** A verdict row was dropped when the suite
+  printed anything between its verdict line and its `@case` stamp, so a failed
+  run could show no failing row and skip triage.
+
 ## [0.7.1] - 2026-10-26
 
 ### Fixed
