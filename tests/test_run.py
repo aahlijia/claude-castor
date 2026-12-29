@@ -804,6 +804,25 @@ def test_exit_0_passes_only_with_a_result(
     assert out["verdict"] == verdict
 
 
+@pytest.mark.parametrize("end", ["kill -TERM $$", "exit 143"])
+@pytest.mark.parametrize(
+    ("printed", "verdict"),
+    [
+        ("total 2, fail 0, not assessed 0", "inconclusive"),
+        ("no results here", "inconclusive"),
+        ("total 2, fail 1, not assessed 0", "failed"),
+        (_row("FAIL", "tops: b", "1 of 3"), "failed"),
+    ],
+)
+def test_killed_run_never_passes(
+    project, fast, started, end, printed, verdict
+):
+    _script(project / "t" / "suite.sh", f"echo '{printed}'\n{end}\n")
+    out = _poll_json(_tool_start(project, started, ["t/suite.sh"]))
+    assert out["exit_code"] in (-15, 143)
+    assert out["verdict"] == verdict
+
+
 def test_run_start_takes_a_label(project, fast, started):
     out = server.castor_run_start(
         str(project), ["t/ok.sh"], 5, triage=False, label="lane A tops"

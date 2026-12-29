@@ -700,10 +700,16 @@ def _run_verdict(
 ) -> str | None:
     """From the exit status (0, 1, 2), else from the totals.
 
-    Exit 0 with neither totals nor a verdict row proves nothing passed.
+    Exit 0 with neither totals nor a verdict row proves nothing passed, and
+    a killed run did not finish: it failed or it is inconclusive.
     """
     if exit_code == 0 and totals is None and not rows:
         return "inconclusive"
+    # Popen gives -N for signal N; a shell gives 128 + N.
+    if exit_code is not None and (exit_code < 0 or exit_code > 128):
+        failed = any(row.status == "FAIL" for row in rows)
+        failed = failed or bool(totals and totals["fail"])
+        return "failed" if failed else "inconclusive"
     if exit_code in _RUN_EXIT_VERDICTS:
         return _RUN_EXIT_VERDICTS[exit_code]
     if totals is None:

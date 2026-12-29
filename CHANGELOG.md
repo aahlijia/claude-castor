@@ -121,6 +121,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run could show no failing row and skip triage.
 - **Exit 0 with no results is `inconclusive`, not `passed`.** This applies to a
   run whose output has no totals line and no verdict rows.
+- **A killed run is never `passed`.** A run ended by a signal took its verdict
+  from the totals printed so far. It is now `failed` if a failure was printed,
+  else `inconclusive`.
 
 ## [0.7.1] - 2026-10-26
 
