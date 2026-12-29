@@ -647,7 +647,7 @@ def test_overdue_command_stays_inside_the_project(project, tmp_path):
     assert cfg is None and "outside the project" in error
 
 
-def test_overdue_skipped_once_the_table_is_out(project, fast, started):
+def test_overdue_skipped_once_the_table_is_out(project, fast):
     _script(project / "t" / "dialog.sh", "echo x >> count.txt\n")
     _write_config(
         project,
@@ -657,12 +657,14 @@ def test_overdue_skipped_once_the_table_is_out(project, fast, started):
             "grace_minutes": 0.001,
         },
     )
-    _script(
-        project / "t" / "tail.sh",
-        "echo 'total 1, fail 0, not assessed 0'\nsleep 1\n",
-    )
-    rec = _start(project, started, ["t/tail.sh"], expect=400)
-    assert _poll_json(rec["run"])["overdue"] is None
+    cfg, _ = server._run_config(project)
+    # Overdue from the first tick, with the table already printed.
+    rec = _new_record(project, started_at=time.time() - 10)
+    server._run_record_write(rec)
+    Path(rec["capture"]).write_text(TABLE)
+    proc = subprocess.Popen(["sleep", "0.3"], stdin=subprocess.DEVNULL)
+    assert server._run_watch(rec, cfg, proc) == (0, "done")
+    assert rec["overdue"] is None
     assert not (project / "count.txt").exists()
 
 
