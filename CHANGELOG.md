@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-29
+
 **Upgrading from 0.7.1:** seven shared tools have new names (see Changed), and
 the slash commands you already installed still call the old ones. After pulling,
 run this from the repo and restart Claude Code. It copies the commands and
