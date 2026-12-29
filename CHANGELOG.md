@@ -119,6 +119,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Failing rows no longer vanish.** A verdict row was dropped when the suite
   printed anything between its verdict line and its `@case` stamp, so a failed
   run could show no failing row and skip triage.
+- **Exit 0 with no results is `inconclusive`, not `passed`.** This applies to a
+  run whose output has no totals line and no verdict rows.
 
 ## [0.7.1] - 2026-10-26
 

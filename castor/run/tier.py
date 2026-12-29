@@ -28,6 +28,7 @@ from castor.logs import (
     DEFAULT_LOG_FORMAT,
     LogFormat,
     RUN_CONFIG_FILE,
+    VerdictRow,
     _clean_lines,
     _is_totals_line,
     _log_format_from,
@@ -669,6 +670,7 @@ def _run_result(
         )
     fmt = cfg.log_format
     totals = _verdict_totals(lines, fmt)
+    rows = _verdict_rows(lines, fmt)
     result = {
         "run": rec["run"],
         "status": status,
@@ -678,9 +680,9 @@ def _run_result(
         "wall_s": round(
             (rec["finished_at"] or time.time()) - rec["started_at"]
         ),
-        "verdict": _run_verdict(exit_code, totals),
+        "verdict": _run_verdict(exit_code, totals, rows),
         "totals": totals,
-        "rows": _rows_json(_verdict_rows(lines, fmt)),
+        "rows": _rows_json(rows),
         "table": _run_table(capture, fmt),
         "log": log,
         "flags": flags,
@@ -693,8 +695,15 @@ def _run_result(
     return result
 
 
-def _run_verdict(exit_code: int | None, totals: dict | None) -> str | None:
-    """From the exit status (0, 1, 2), else from the totals."""
+def _run_verdict(
+    exit_code: int | None, totals: dict | None, rows: list[VerdictRow]
+) -> str | None:
+    """From the exit status (0, 1, 2), else from the totals.
+
+    Exit 0 with neither totals nor a verdict row proves nothing passed.
+    """
+    if exit_code == 0 and totals is None and not rows:
+        return "inconclusive"
     if exit_code in _RUN_EXIT_VERDICTS:
         return _RUN_EXIT_VERDICTS[exit_code]
     if totals is None:
