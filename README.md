@@ -140,7 +140,7 @@ over via the system keyring, so no extra steps are needed.
 |---|---|
 | `/castor:status` | Check Antigravity CLI installation and sign-in |
 | `/castor:nim-status` | Check the optional NVIDIA NIM backend (key, model, limits) |
-| `/castor:backend [haiku\|nim]` | Switch the `nim_*` tools between paid Claude Haiku 5.5 and free NIM ([setup](docs/nim.md#claude-haiku-switch)) |
+| `/castor:backend [haiku\|nim]` | Experimental: switch the `nim_*` tools between paid Claude Haiku 5.5 and free NIM ([setup](docs/nim.md#claude-haiku-switch)) |
 | `/castor:agents` | List agy's built-in specialized agents |
 | `/castor:auth` | Sign in to the Antigravity CLI |
 | `/castor:explore` | Full codebase exploration in agent mode |
@@ -154,6 +154,13 @@ over via the system keyring, so no extra steps are needed.
 | `/castor:search <query>` | Find code by natural-language intent |
 | `/castor:document <target>` | Draft docstrings/docs in the project's style |
 | `/castor:session [list\|show\|delete]` | Inspect and manage conversation sessions |
+| `/castor:scout <question>` | Find the exact lines a task needs (NIM) |
+| `/castor:first-pass` | Free first review of a diff by an agent that reads the code around it (NIM) |
+| `/castor:triage <log>` | Boil a long log down to its failures (NIM) |
+| `/castor:run <script>` | Run a test suite in the background and get its report ([setup](#background-test-runs)) |
+| `/castor:compare <logs>` | Compare suite logs: what regressed, what is flaky |
+
+The commands marked NIM need the optional [NVIDIA NIM backend](docs/nim.md).
 
 ---
 
@@ -164,9 +171,46 @@ The MCP server exposes four families of tools. Full reference in [docs/](docs/RE
 | Family | Tools | Reference |
 |---|---|---|
 | Antigravity (`gemini_*`) | `gemini_prompt`, workflow tools (`gemini_index`, `gemini_review`, `gemini_security_review`, `gemini_find_usages`, `gemini_explain_error`, `gemini_summarize`, `gemini_semantic_search`, `gemini_document`), `gemini_start` for background jobs, status | [docs/agy.md](docs/agy.md) |
-| NVIDIA NIM (`nim_*`, optional) | Prompts, reviews, a read-only agent and its roles (scout, first-pass review, log triage, explain row) | [docs/nim.md](docs/nim.md) |
+| NVIDIA NIM (`nim_*`, optional) | Prompts, reviews, a read-only agent (`nim_agent`) and its roles: `nim_scout`, `nim_first_pass_review`, `nim_triage_log` and `nim_explain_row` | [docs/nim.md](docs/nim.md) |
 | Shared (`castor_*`) | Collect background jobs, manage sessions, clear the cache. Works with either backend. | [docs/agy.md](docs/agy.md#shared-tools) |
-| Run tier (`castor_*`) | Start an allowlisted suite script in the background, list runs, compare logs | [docs/run-tier.md](docs/run-tier.md) |
+| Run tier (`castor_*`) | `castor_run_start` starts an allowlisted suite script in the background, `castor_runs` lists past runs, `castor_compare_runs` compares logs | [docs/run-tier.md](docs/run-tier.md) |
+
+---
+
+## Background Test Runs
+
+Got a test suite that takes ten minutes? Castor can run it in the background
+while Claude keeps working. When it ends you get the verdict and the rows that
+failed, so Claude usually doesn't need to read the whole log.
+
+It runs your project's own scripts, so it stays off until you turn it on in two
+places (macOS and Linux):
+
+1. Add `.castor/run.json` to your project with the scripts Castor may start:
+
+   ```json
+   {
+     "allow": ["scripts/test.sh"],
+     "log_format": "pytest"
+   }
+   ```
+
+   The script has to be executable. Leave out `log_format` if your suite prints
+   Castor's default layout, or describe your own.
+
+2. List the project in `CASTOR_RUN_ROOTS` when you register the server. If Castor
+   is already registered, run `claude mcp remove claude-castor -s user` first, and
+   pass any other variables you had set (like `NVIDIA_API_KEY`) again:
+
+   ```bash
+   claude mcp add -s user claude-castor \
+     -e CASTOR_RUN_ROOTS=/absolute/path/to/your-project \
+     -- /absolute/path/to/uv run --extra dekko --directory /absolute/path/to/claude-castor server.py
+   ```
+
+Restart Claude Code and try `/castor:run scripts/test.sh`. Castor never kills a
+run. If one goes long, it gives you the process id and you decide. The full list
+of settings is in [docs/run-tier.md](docs/run-tier.md).
 
 ---
 

@@ -7,11 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Upgrading from 0.7.1:** seven shared tools have new names (see Changed), and
+the slash commands you already installed still call the old ones. After pulling,
+run this from the repo and restart Claude Code. It copies the commands and
+`GEMINI.md` over and leaves your MCP registration alone:
+
+```bash
+python3 -c "import install; install.install_commands()"
+```
+
 ### Added
 
-- **Claude Haiku switch.** `/castor:backend haiku` runs every `nim_*` tool on
-  Claude Haiku 5.5 with a Console API key (`CASTOR_CLAUDE_API_KEY`), under a
-  monthly spend cap ($5 by default); `/castor:backend nim` goes back to free
+- **Background suite runs.** `castor_run_start` starts a test or suite script
+  in the background, and `castor_poll` reports the verdict, the failing rows and
+  a triage of the log when it ends. `castor_runs` lists the last 30 days, and a
+  run survives a server restart. It is off until you turn it on in two places: a
+  `.castor/run.json` in the project says which scripts may run, and
+  `CASTOR_RUN_ROOTS` in the server's environment says which projects. Castor
+  never kills a run. A run only counts as `passed` when it finished and printed
+  a result: exit 0 with no totals and no verdict rows is `inconclusive`, and a
+  killed run is `failed` or `inconclusive`. macOS and Linux only. Adds
+  `/castor:run`; see `docs/run-tier.md`.
+- **`castor_compare_runs`:** compares 2 to 12 suite logs row by row and says
+  what regressed, what got fixed and what is flaky. No model call. Adds
+  `/castor:compare`.
+- **Suite log formats.** `log_format` in `.castor/run.json` tells Castor how your
+  suite prints its results. pytest is built in, and other layouts take a few
+  regexes. Runs, compare, triage and explain-row all read it.
+- **`nim_explain_row` / `nim_explain_row_start`:** for one failing row of a suite
+  log, finds the code that decided the verdict and the trial lines behind it. It
+  gives you the location only. The free models were poor at judging the cause, so
+  that part is left to Claude.
+- **`nim_edit` (experimental, off by default).** Drafts a mechanical edit as a
+  patch that Castor checks against your files. It never writes to them. Set
+  `CASTOR_NIM_EDIT=1` to get the tool.
+- **`scripts/usage_audit.py`:** shows where Claude Code's tokens go, from your own
+  session transcripts. It prints counts only, no prompt text.
+- **Claude Haiku switch (experimental).** `/castor:backend haiku` runs every
+  `nim_*` tool on Claude Haiku 5.5 with a Console API key
+  (`CASTOR_CLAUDE_API_KEY`), under a monthly spend cap ($5 by default); `/castor:backend nim` goes back to free
   NIM. `gemini_*` model calls are refused while Haiku is on. Adds the
   `anthropic` package.
 - **Review context built by Castor.** `nim_first_pass_review` now sends the
@@ -34,13 +68,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repo; keep cases for private code outside the repo.
 - **Background role tools:** `nim_scout_start`, `nim_first_pass_review_start`
   and `nim_triage_log_start` queue a role on the job pool (collect with
-  `gemini_poll`). The diff or log is checked when the job starts, so bad input
+  `castor_poll`). The diff or log is checked when the job starts, so bad input
   fails at once.
 - **Agent roles on `nim_agent`:** `nim_scout` (the exact lines a task needs),
   `nim_first_pass_review` (a diff read server-side from a file, a committed
   range or the working tree, refused over about 1,500 lines) and `nim_triage_log`
   (a log boiled down to its failures), plus `/castor:scout`, `/castor:first-pass`
-  and `/castor:triage`. `_git_diff` takes an optional, validated revision range.
+  and `/castor:triage`. When every failing row in a log already says why it
+  failed, triage answers from the log with no model call.
 - **`nim_agent` / `nim_agent_start`: a read-only agent loop on NIM.** The model
   gets `grep`, `read_range` and `list_dir`, run by Castor and confined to `cwd`
   (symlinks resolved first; secrets and `.git` off limits), and investigates over
@@ -71,10 +106,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never retried and say how to fix them.
 - NIM calls share the response cache, Castor-owned sessions (usable across
   backends) and the background-job pool: `nim_start` jobs are collected
-  with the existing `gemini_poll` / `gemini_jobs`.
+  with `castor_poll` / `castor_jobs`.
 - `gemini_status` reports whether NIM is configured (no network call).
-- `tests/test_nim.py`: 64 tests against a local stub server (no network, no
-  real key).
 
 ### Changed
 
@@ -92,6 +125,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `python install.py` includes that extra unless you pass `--no-dekko`. Without
   dekko the NIM agent runs without its call-graph tools and `nim_edit`'s
   `must_cover` refuses. A manual registration needs `--extra dekko` to keep it.
+  The version Castor needs is not on PyPI yet, so it installs from GitHub.
 - New runtime dependency: `httpx`.
 - `_compact_session` / `_append_turn` accept a pluggable summarizer and
   `_run_job` a pluggable runner; agy behavior is unchanged.
@@ -113,17 +147,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.asset` and similar) when it walks a repo or builds its file list, and
   `list_dir` hides `.meta` files. In a Unity project they had crowded the
   code out of the file list. A path named directly is still readable.
-
-### Fixed
-
-- **Failing rows no longer vanish.** A verdict row was dropped when the suite
-  printed anything between its verdict line and its `@case` stamp, so a failed
-  run could show no failing row and skip triage.
-- **Exit 0 with no results is `inconclusive`, not `passed`.** This applies to a
-  run whose output has no totals line and no verdict rows.
-- **A killed run is never `passed`.** A run ended by a signal took its verdict
-  from the totals printed so far. It is now `failed` if a failure was printed,
-  else `inconclusive`.
 
 ## [0.7.1] - 2026-10-26
 
