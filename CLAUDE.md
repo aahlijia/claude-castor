@@ -1,234 +1,115 @@
 # Claude Castor
 
-An Antigravity MCP for Claude Code. Offloads large-context work — file exploration,
-indexing, summarization, deep research — to Google's free Antigravity CLI (`agy`),
-the terminal agent powered by Gemini models. No API key required. Uses Google
-sign-in (free individual tier).
+An MCP server for Claude Code that offloads large-context work (file
+exploration, indexing, summarization, deep research, log triage) to free
+backends: Google's Antigravity CLI (`agy`, Gemini models, Google sign-in, no API
+key) and, optionally, NVIDIA NIM's free hosted models.
 
 > Antigravity CLI replaces the retired Gemini CLI (shut down June 18, 2026). The
-> MCP tools keep their `gemini_*` names for compatibility but drive `agy`.
+> Antigravity tools keep their `gemini_*` names for compatibility but drive
+> `agy`. Tools every backend shares are `castor_*`.
 
----
+## Docs
+
+Reference lives in `docs/`; this file is the short orientation.
+
+| File | Covers |
+|---|---|
+| `README.md` | Install, slash commands, tool overview |
+| `GEMINI.md` | Prompting guide Claude reads; `install.py` copies it to `~/.claude/` |
+| `docs/agy.md` | `gemini_*` tools, shared `castor_*` tools, agent mode, sessions, caching, background jobs |
+| `docs/nim.md` | NVIDIA NIM backend: setup, tools, config, resilience, agent internals |
+| `docs/run-tier.md` | `castor_run_start`, `castor_runs`, `castor_compare_runs`, `.castor/run.json` (including `log_format`) |
+| `docs/troubleshooting.md` | Common failures |
+| `docs/development.md` | Checks before committing, evals, release checks, roadmap |
 
 ## Setup
 
-### 1. Install the Antigravity CLI
-
-```bash
-curl -fsSL https://antigravity.google/cli/install.sh | bash
-```
-
-Verify with `agy --version`.
-
-### 2. Sign in
-
-Run `/castor:auth` (or call the `gemini_auth` tool) for the sign-in command, then
-run it yourself — sign-in is interactive, so type it in the Claude Code prompt or
-a terminal:
-
-```bash
-agy -p "ok"
-```
-
-Complete the Google consent in your browser. One-time step — the token persists in
-the system keyring.
-
-### 3. Install Python dependencies
-
-```bash
-pip install fastmcp
-# or, if using uv:
-uv add fastmcp
-```
-
-### 4. Register with Claude Code
-
-Run this once to register the MCP server (replace the path with the actual absolute path):
+Install `agy` (`curl -fsSL https://antigravity.google/cli/install.sh | bash`),
+sign in with `agy -p "ok"` (or `/castor:auth`), then register the server:
 
 ```bash
 claude mcp add -s user claude-castor /absolute/path/to/uv -- run --directory /absolute/path/to/claude-castor server.py
 ```
 
-To find your `uv` path: `which uv`
+`python install.py` does the same and installs the slash commands. Restart
+Claude Code and run `gemini_status`; it should return `READY`. dekko (the code
+map behind the NIM agent's call-graph tools and `nim_edit`'s `must_cover`) is
+the optional `dekko` extra: `install.py` includes it unless given `--no-dekko`,
+and the manual command above needs `--extra dekko` after `run`. Full steps are
+in `README.md`.
 
-### 5. Verify
+## How it works
 
-Restart Claude Code, then ask Claude to run `gemini_status`. It should return `READY`.
+1. Claude sees a chance to offload work and builds a prompt (see `GEMINI.md`).
+2. It calls `gemini_prompt` (or a workflow tool, or a `nim_*` tool).
+3. The server prepends a system instruction, inlines any files, and runs
+   `agy --print` as a subprocess (NIM: one chat request, or a local tool loop).
+4. The response comes back as the tool result.
 
----
+`trust=True` runs agy with `--dangerously-skip-permissions` rooted at `cwd`;
+`sandbox=True` is the middle tier. See `docs/agy.md`.
 
-## Tools
+## Code map
 
-### `gemini_prompt`
+`server.py` is the entry point: it imports the `castor` package, which registers
+every `@mcp.tool()` on the shared `mcp` object, then runs it. The code:
 
-Sends a prompt to Antigravity (`agy`) and returns the response. Claude constructs
-the prompt — see `GEMINI.md` for the prompting guide.
+| Module | What it holds |
+|---|---|
+| `castor/app.py` | Logging, `--log-file`, the `mcp` object, `_register_gated`, status-line registry |
+| `castor/common.py` | Shared helpers: review prompts, file inlining, git, response cache, project state, sessions, `_assemble_prompt` |
+| `castor/switch.py` | The NIM or Claude Haiku switch file; also the script `/castor:backend` runs |
+| `castor/claude.py` | Claude Haiku: pricing, monthly cap, Messages API adapter; `nim/transport.py` routes to it by model name |
+| `castor/jobs.py` | Background job table, worker (`_run_job`), poller and ok-prefix registries |
+| `castor/logs.py` | Suite log parsing: `LogFormat`, verdict rows, totals, `RUN_CONFIG_FILE` |
+| `castor/tools.py` | Tools every backend shares: `castor_poll`, `castor_jobs`, sessions, cache clear |
+| `castor/agy/prompts.py` | Antigravity constants: install and auth text, timeouts, prompts, JSON schemas |
+| `castor/agy/cli.py` | The `agy` runner, stream-json parsing, cache keys, `_dispatch` |
+| `castor/agy/tools.py` | Every `gemini_*` tool and agy's job pool |
+| `castor/nim/config.py` | NIM constants, environment lookups, API keys |
+| `castor/nim/limits.py` | Concurrency gate, rate limits, key rotation and cooldowns |
+| `castor/nim/records.py` | Local usage records |
+| `castor/nim/transport.py` | HTTP client, retries, streaming, failure classes, `_nim_request` |
+| `castor/nim/backend.py` | NIM chat dispatch, `nim_*` chat tools, NIM's job pool |
+| `castor/nim/summarize.py` | `nim_summarize`: splitting, per-part summaries, merging |
+| `castor/nim/paths.py` | Agent path confinement |
+| `castor/nim/edit_tools.py` | The edit store and `propose_edit` / `drop_edit` tools the agent loop offers |
+| `castor/nim/agent.py` | The read-only tool loop, dekko tools, citation checks, `nim_agent` |
+| `castor/nim/pack.py` | Brief packs: the text of the ranges a scout answer cites, inline or as a pack file |
+| `castor/nim/roles.py` | Scout, first-pass review, log triage |
+| `castor/nim/explain.py` | `nim_explain_row` |
+| `castor/nim/edit.py` | `nim_edit` (gated by `CASTOR_NIM_EDIT=1`) |
+| `castor/run/tier.py` | `.castor/run.json`, `castor_run_start`, run polling |
+| `castor/run/compare.py` | `castor_compare_runs` |
+| `castor/_namespace.py` | Test and eval support only: one `server`-like view over all modules |
 
-| Parameter | Type | Description |
-|---|---|---|
-| `prompt` | `str` | The fully-formed prompt (task context + ask) |
-| `files` | `list[str] \| None` | Absolute file paths to inline (user-provided only) |
-| `directory` | `str \| None` | Directory to inline (user-provided only) |
-| `raw` | `bool` | Skip structured response instructions (default: false) |
-| `trust` | `bool` | Full agent mode — `--dangerously-skip-permissions`; requires `cwd` (default: false) |
-| `cwd` | `str \| None` | Project root for agy's workspace (required when `trust=True`) |
-| `add_dirs` | `list[str] \| None` | Extra dirs to grant agy read access (`--add-dir`) |
-| `continue_session` | `bool` | Resume the project's default session (`__default__`); requires `cwd` (default: false) |
-| `session` | `str \| None` | Name a project-scoped session to continue; Castor replays its transcript. Requires `cwd`; never cached |
-| `model` | `str \| None` | Select the agy model (see `gemini_models`; defaults to agy's default) |
-| `sandbox` | `bool` | Explore with auto-approved commands inside agy's OS sandbox (workspace read-only); middle tier (default: false; ignored when `trust=True`) |
-| `use_cache` | `bool` | Reuse a stored response for the same prompt against an unchanged repo (default: true; side-effect-free calls only) |
+`app`, `common`, `jobs`, `logs` and `switch` import no other castor module, and
+`tools` and `claude` import only those. `castor/agy` and `castor/nim` never import each other or the
+run tier; they plug in through `_register_status_line`, `_register_poller` and
+`_register_job_ok_prefix`. The one exception is `_run_triage` in `run/tier.py`,
+which imports NIM inside the function so runs work without it.
+`tests/test_separation.py` enforces these rules.
 
-### Workflow tools
-
-Purpose-built wrappers over `gemini_prompt` that bake in the right prompt and
-access tier. Each takes `cwd` (project root) and optional `model`. All are
-side-effect-free, so results are cached against the repo state in a git repo.
-
-| Tool | Signature | Tier | Purpose |
-|---|---|---|---|
-| `gemini_index` | `(cwd, model=None)` | sandbox | Compact repo map (layout, entry points, key symbols) |
-| `gemini_review` | `(cwd, diff=None, model=None)` | read-only | Correctness review of a diff (defaults to `git diff HEAD`) |
-| `gemini_security_review` | `(cwd, diff=None, model=None)` | read-only | Security-focused review of a diff (`security-engineer` agent; complements `gemini_review`) |
-| `gemini_find_usages` | `(cwd, symbol, model=None)` | sandbox | Every use of a symbol, with paths/lines |
-| `gemini_explain_error` | `(cwd, error, model=None)` | sandbox | Ranked root-cause hypotheses for an error |
-| `gemini_summarize` | `(cwd, target, model=None)` | sandbox | Token-lean `{summary, key_points}` of a file/dir |
-| `gemini_semantic_search` | `(cwd, query, model=None)` | sandbox | NL code search → ranked `[{path, line, reason}]` (≤20) |
-| `gemini_document` | `(cwd, target, model=None)` | sandbox | Proposed docstrings/docs in the project's style (return-only) |
-
-### Background jobs
-
-`gemini_start` runs a prompt off-thread (same args as `gemini_prompt` minus the
-session ones — background jobs are fresh-only) and returns a job id;
-`gemini_poll(job_id)` returns `running` / the response / an error; `gemini_jobs`
-lists them. Use for long explorations and fan-out. Concurrency is capped at 4
-workers; jobs are in-memory (lost on restart) and bounded to 50 (oldest finished
-evicted, never a running job).
-
-### Sessions
-
-Multi-turn context is **Castor-owned**, not agy's: the transcript is stored under
-`~/.cache/claude-castor/sessions/<project>/<name>.json` and replayed into fresh
-`agy --print` calls. Sessions are project-scoped (keyed by repo-root path, so they
-survive commits and restarts), never cached, and evicted after 30 idle days. When
-a replay exceeds ~24k chars, older turns are folded into a rolling summary (via a
-cheap model), keeping the last 3 turns verbatim.
-
-| Tool | Signature | Purpose |
-|---|---|---|
-| `gemini_sessions` | `(cwd)` | List a project's sessions (turn count, last-updated) |
-| `gemini_session_show` | `(cwd, session)` | Print a session's stored transcript |
-| `gemini_session_delete` | `(cwd, session)` | Delete a session |
-| `gemini_reset` | `(cwd)` | Clear the project's default (`__default__`) session |
-
-Drive a session from `gemini_prompt` with `session="<name>"` (or
-`continue_session=True` for the default). `gemini_reset` now requires `cwd`.
-
-### `gemini_cache_clear`
-
-Deletes all cached Antigravity responses. `gemini_prompt` reuses a stored
-response when the same prompt is re-sent against an unchanged repo (matched by
-git HEAD + working-tree state). Clear it to force fresh runs.
-
-### `gemini_models`
-
-Lists the models available to agy — the names you can pass as `model` to
-`gemini_prompt`. Requires sign-in.
-
-### `gemini_auth`
-
-Returns instructions for the user to sign in (run `! agy -p "ok"` in the Claude
-Code prompt). An MCP tool call blocks Claude, so it cannot drive the interactive
-browser flow itself. Call when `gemini_status` reports NOT SIGNED IN.
-
-### `gemini_status`
-
-Checks CLI installation and sign-in. Returns `READY` (with the available
-models appended, best-effort) or instructions to fix.
-
-### `gemini_setup`
-
-Returns step-by-step setup instructions. Claude calls this when setup is needed.
-
----
-
-## How It Works
-
-1. Claude recognizes an opportunity to offload work to Antigravity
-2. Claude reads `GEMINI.md` to construct a context-rich prompt
-3. Claude calls `gemini_prompt` with the assembled prompt
-4. The MCP server prepends a system instruction and inlines any files
-5. The prompt is passed inline (argv) to `agy --print` as a subprocess
-6. agy's response comes back as the tool result
-7. Claude uses the response as research context to continue the task
-
-**Agent mode** (`trust=True`): agy runs with `--dangerously-skip-permissions`,
-rooted at `cwd`, giving it full filesystem access to actively explore the project
-on its own — no pre-loading required. Best for deep research and large codebases.
-
----
-
-## Troubleshooting
-
-**`agy` not found**
-Run `curl -fsSL https://antigravity.google/cli/install.sh | bash`, then verify with
-`agy --version`.
-
-**Not signed in**
-Run `/castor:auth` (or call the `gemini_auth` tool) for the sign-in command, then
-run `agy -p "ok"` to complete Google sign-in.
-
-**Timeout**
-agy print mode has a 300s timeout per call. For large directories in agent mode
-(`trust=True`), agy explores on its own — prefer that over pre-loading the directory.
-
-**"Antigravity produced no output: it tried to run a shell command…"**
-agy 1.3+ auto-denies shell commands it can't prompt for in headless mode, which
-ends the run with no output. Retry with `sandbox=True` (read commands allowed,
-workspace read-only) or `trust=True` (full access), with `cwd` set to the
-project root.
-
-**Garbled or empty response**
-Try `raw=True` to see unfiltered output, which can help diagnose prompt issues.
-
----
+Tests: `tests/test_agy.py` (agy against a fake subprocess), `tests/test_nim.py`
+(NIM against a local stub server), `tests/test_claude.py` (the Haiku switch
+against a local stub), `tests/test_run.py` (run tier, compare,
+`log_format`), `tests/test_nim_eval.py` (the eval script),
+`tests/test_usage_audit.py` and `tests/test_pack_replay.py` (the transcript
+scripts), `tests/test_separation.py` (the import rules). Most read and patch names through
+`castor._namespace.view()`, so a patch reaches every module that imported the
+name.
 
 ## Development
 
-- No test suite. Before committing, run:
-  ```bash
-  uvx ruff check server.py
-  uvx ruff format --check server.py
-  python3 -m py_compile server.py
-  ```
-- Before a release, run `python3 scripts/check_agy_surface.py` to catch drift in
-  the agy flags and subcommands `server.py` depends on. After an intended agy
-  upgrade, update `server.py`, then refresh with `--update-snapshot`.
-- The version string lives only in `pyproject.toml`. Work happens on `develop`.
+Before committing:
 
----
+```bash
+uvx ruff check server.py castor
+uvx ruff format --check server.py castor
+python3 -m compileall -q server.py castor
+uv run --with pytest --with httpx --with fastmcp pytest tests
+```
 
-## Phase 2
-
-See `.dev/development-plan.md` for the full roadmap. Key items:
-
-- Persistent chat sessions with `gemini_reset` tool (agy `--continue`) — **done**
-- Model selection (`model` param + `gemini_models` tool) — **done**
-- Sandbox tier (`--sandbox`) between read-only and full trust — **done**
-- Directory structure map when content is truncated — **done**
-- Enhanced `gemini_status` diagnostics (available models) — **done**
-  (account/freshness skipped: agy has no whoami command and `agy update`
-  mutates rather than checks)
-- `/castor:auth` slash command for onboarding — **done**
-- Response caching (`use_cache` param + `gemini_cache_clear` tool; keyed by
-  prompt + model + git HEAD/working-tree state) — **done**
-- Workflow tools (`gemini_index`, `gemini_review`, `gemini_find_usages`,
-  `gemini_explain_error`; thin wrappers over the shared `_dispatch` core) — **done**
-- Async / background jobs (`gemini_start` / `gemini_poll` / `gemini_jobs`;
-  thread-pool workers, poll model, fresh-only) — **done**
-- More workflow tools (`gemini_summarize`, `gemini_semantic_search`,
-  `gemini_document`; thin wrappers over `_dispatch`) — **done**
-- Client-side sessions (`session` param + `gemini_sessions` / `_show` /
-  `_delete`; Castor-owned transcripts replayed into fresh `agy --print`,
-  auto-summarized over budget — replaces the agy `--continue` path) — **done**
-- Streaming output (token-by-token, vs. the current poll model)
+The version string lives only in `pyproject.toml`. Work happens on `develop`.
+Evals, release surface checks and the roadmap are in `docs/development.md`.

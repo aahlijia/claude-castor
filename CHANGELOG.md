@@ -5,6 +5,151 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.8.0] - 2026-12-29
+
+**Upgrading from 0.7.1:** seven shared tools have new names (see Changed), and
+the slash commands you already installed still call the old ones. After pulling,
+run this from the repo and restart Claude Code. It copies the commands and
+`GEMINI.md` over and leaves your MCP registration alone:
+
+```bash
+python3 -c "import install; install.install_commands()"
+```
+
+### Added
+
+- **Background suite runs.** `castor_run_start` starts a test or suite script
+  in the background, and `castor_poll` reports the verdict, the failing rows and
+  a triage of the log when it ends. `castor_runs` lists the last 30 days, and a
+  run survives a server restart. It is off until you turn it on in two places: a
+  `.castor/run.json` in the project says which scripts may run, and
+  `CASTOR_RUN_ROOTS` in the server's environment says which projects. Castor
+  never kills a run. A run only counts as `passed` when it finished and printed
+  a result: exit 0 with no totals and no verdict rows is `inconclusive`, and a
+  killed run is `failed` or `inconclusive`. macOS and Linux only. Adds
+  `/castor:run`; see `docs/run-tier.md`.
+- **`castor_compare_runs`:** compares 2 to 12 suite logs row by row and says
+  what regressed, what got fixed and what is flaky. No model call. Adds
+  `/castor:compare`.
+- **Suite log formats.** `log_format` in `.castor/run.json` tells Castor how your
+  suite prints its results. pytest is built in, and other layouts take a few
+  regexes. Runs, compare, triage and explain-row all read it.
+- **`nim_explain_row` / `nim_explain_row_start`:** for one failing row of a suite
+  log, finds the code that decided the verdict and the trial lines behind it. It
+  gives you the location only. The free models were poor at judging the cause, so
+  that part is left to Claude.
+- **`nim_edit` (experimental, off by default).** Drafts a mechanical edit as a
+  patch that Castor checks against your files. It never writes to them. Set
+  `CASTOR_NIM_EDIT=1` to get the tool.
+- **`scripts/usage_audit.py`:** shows where Claude Code's tokens go, from your own
+  session transcripts. It prints counts only, no prompt text.
+- **Claude Haiku switch (experimental).** `/castor:backend haiku` runs every
+  `nim_*` tool on Claude Haiku 5.5 with a Console API key
+  (`CASTOR_CLAUDE_API_KEY`), under a monthly spend cap ($5 by default); `/castor:backend nim` goes back to free
+  NIM. `gemini_*` model calls are refused while Haiku is on. Adds the
+  `anthropic` package.
+- **Review context built by Castor.** `nim_first_pass_review` now sends the
+  numbered new-file lines around every hunk and where the functions the diff
+  touches are used, so the model starts with what it used to spend most of its
+  steps finding, and cites real line numbers.
+- **Quote-checked citations.** Review findings and scout ranges carry a short
+  exact quote; Castor checks it is within 3 lines of the citation and tags it
+  `[quote is at line N]` or `[quote not in file]` otherwise. The footer reports
+  `quotes matched x/y`.
+- **Separate step model:** `CASTOR_NIM_AGENT_STEP_MODEL` runs the agent's tool
+  steps on a faster model while the agent model writes the answer.
+- **`nim_usage` and local records.** Every NIM chat request is logged locally
+  (model, outcome, seconds, tokens; no prompt text) and every agent run leaves a
+  trace under `~/.cache/claude-castor/`; `nim_usage` summarizes them.
+  `CASTOR_NIM_TRACES=0` turns both off.
+- **`scripts/nim_eval.py`:** scores the agent roles against cases with known
+  answers (lead precision, recall, must-catch findings, time, steps) across
+  model configurations. `scripts/eval/cases.json` holds cases built from this
+  repo; keep cases for private code outside the repo.
+- **Background role tools:** `nim_scout_start`, `nim_first_pass_review_start`
+  and `nim_triage_log_start` queue a role on the job pool (collect with
+  `castor_poll`). The diff or log is checked when the job starts, so bad input
+  fails at once.
+- **Agent roles on `nim_agent`:** `nim_scout` (the exact lines a task needs),
+  `nim_first_pass_review` (a diff read server-side from a file, a committed
+  range or the working tree, refused over about 1,500 lines) and `nim_triage_log`
+  (a log boiled down to its failures), plus `/castor:scout`, `/castor:first-pass`
+  and `/castor:triage`. When every failing row in a log already says why it
+  failed, triage answers from the log with no model call.
+- **`nim_agent` / `nim_agent_start`: a read-only agent loop on NIM.** The model
+  gets `grep`, `read_range` and `list_dir`, run by Castor and confined to `cwd`
+  (symlinks resolved first; secrets and `.git` off limits), and investigates over
+  several requests. Every `path:line` in the answer is checked against the files
+  and tagged `[unverified]` when it does not exist. `CASTOR_NIM_AGENT_MODEL`
+  sets its model.
+- **Multiple NIM API keys.** `NVIDIA_API_KEYS` takes a comma-separated list.
+  Requests rotate across keys, each key has its own rate limiter and 429
+  cooldown, and a rejected key (401/402) is skipped while another remains.
+  `nim_status` verifies and reports each key without printing it.
+- **NVIDIA NIM backend (optional).** Offload to NVIDIA's hosted models
+  (free developer tier) alongside agy, with eight new tools: `nim_prompt`,
+  `nim_start`, `nim_review`, `nim_security_review`, `nim_explain_error`,
+  `nim_summarize`, `nim_models`, `nim_status`, plus `/castor:nim-status`.
+  NIM is a plain chat endpoint with no filesystem access, so Castor inlines
+  the content it needs; for open-ended exploration agy remains the right
+  tool. Configured by environment only: `NVIDIA_API_KEY` (never a tool
+  argument, never logged) plus optional `CASTOR_NIM_MODEL`,
+  `CASTOR_NIM_BASE_URL`, `CASTOR_NIM_RPM`, `CASTOR_NIM_CONCURRENCY`,
+  `CASTOR_NIM_MAX_INPUT_CHARS`, `CASTOR_NIM_MAX_TOKENS` and
+  `CASTOR_NIM_TIMEOUT`.
+- **Resilient NIM client.** Client-side sliding-window rate limit and
+  concurrency cap; retry with exponential backoff and jitter on 429/5xx/
+  network errors (one retry on timeout), honoring `Retry-After`; a shared
+  cooldown after a 429 so background jobs back off together; fail-fast
+  "try again in Ns" instead of blocking Claude; and failure classification
+  so auth, billing, permission, not-found and context-window errors are
+  never retried and say how to fix them.
+- NIM calls share the response cache, Castor-owned sessions (usable across
+  backends) and the background-job pool: `nim_start` jobs are collected
+  with `castor_poll` / `castor_jobs`.
+- `gemini_status` reports whether NIM is configured (no network call).
+
+### Changed
+
+- **Breaking: the tools every backend shares are now `castor_*`.**
+  `gemini_poll`, `gemini_jobs`, `gemini_reset`, `gemini_sessions`,
+  `gemini_session_show`, `gemini_session_delete` and `gemini_cache_clear` became
+  `castor_poll`, `castor_jobs`, `castor_reset`, `castor_sessions`,
+  `castor_session_show`, `castor_session_delete` and `castor_cache_clear`. None
+  of them ever needed agy. Anything that calls the old names has to change, and
+  installed slash commands and `GEMINI.md` need copying over again.
+- **agy and NIM no longer depend on each other.** Either one loads without the
+  other, and the run tier loads without either. agy background jobs used to get
+  their worker count from NIM's settings. They now have their own pool of 8.
+- **dekko is now optional.** The `dekko` extra installs it, and
+  `python install.py` includes that extra unless you pass `--no-dekko`. Without
+  dekko the NIM agent runs without its call-graph tools and `nim_edit`'s
+  `must_cover` refuses. A manual registration needs `--extra dekko` to keep it.
+  The version Castor needs is not on PyPI yet, so it installs from GitHub.
+- New runtime dependency: `httpx`.
+- `_compact_session` / `_append_turn` accept a pluggable summarizer and
+  `_run_job` a pluggable runner; agy behavior is unchanged.
+- Agent roles default to `nvidia/nemotron-3.5-super-vl-120b-a12b`. On the
+  eval set it matched Nemotron 3 Ultra's accuracy (same review precision on real
+  diffs, full marks on scout and triage) at about 2.5 times the speed. A set
+  `CASTOR_NIM_MODEL` is still followed, and `CASTOR_NIM_AGENT_MODEL` overrides
+  both.
+- `nim_first_pass_review` defaults to 8 steps (was 20): with Castor's context
+  the model needs few lookups, and it spends every step it is given.
+- The agent's answer request may wait 360 s (other requests keep
+  `CASTOR_NIM_TIMEOUT`); long reviews had timed out twice at 180 s.
+- A bare file name in a citation (`mansion.sh:12`) is checked against the one
+  project file with that name instead of being tagged `[unverified]`.
+- Plain NIM calls (`nim_prompt`, `nim_review`, `nim_summarize` and the rest)
+  cap Nemotron's thinking at half of `max_tokens` (at most 6,144), so it can
+  no longer spend the whole completion cap thinking and return nothing.
+- The agent skips engine assets (Unity `.meta`, `.prefab`, `.fbx`, `.mat`,
+  `.asset` and similar) when it walks a repo or builds its file list, and
+  `list_dir` hides `.meta` files. In a Unity project they had crowded the
+  code out of the file list. A path named directly is still readable.
+
 ## [0.7.1] - 2026-10-26
 
 ### Fixed

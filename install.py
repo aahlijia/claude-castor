@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Register the claude-castor MCP server and install slash commands."""
 
+import argparse
 import shutil
 import subprocess
 import sys
@@ -42,7 +43,13 @@ def find_claude() -> str:
     return claude
 
 
-def register_mcp(claude: str, uv: Path) -> None:
+def server_args(repo: Path, with_dekko: bool) -> list[str]:
+    """The `uv` arguments that start the server from `repo`."""
+    extra = ["--extra", "dekko"] if with_dekko else []
+    return ["run", *extra, "--directory", str(repo), "server.py"]
+
+
+def register_mcp(claude: str, uv: Path, with_dekko: bool) -> None:
     print("Registering MCP server...")
     result = subprocess.run(
         [
@@ -54,10 +61,7 @@ def register_mcp(claude: str, uv: Path) -> None:
             "claude-castor",
             str(uv),
             "--",
-            "run",
-            "--directory",
-            str(REPO_DIR),
-            "server.py",
+            *server_args(REPO_DIR, with_dekko),
         ],
         capture_output=True,
         text=True,
@@ -83,7 +87,10 @@ def install_commands() -> None:
     remove_legacy_commands()
     for src in sorted(COMMANDS_SRC.glob("*.md")):
         dest = COMMANDS_DEST / src.name
-        shutil.copy(src, dest)
+        text = src.read_text(encoding="utf-8")
+        dest.write_text(
+            text.replace("{CASTOR_DIR}", str(REPO_DIR)), encoding="utf-8"
+        )
         print(f"  /castor:{src.stem}")
 
     shutil.copy(GEMINI_MD_SRC, GEMINI_MD_DEST)
@@ -91,12 +98,20 @@ def install_commands() -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--no-dekko",
+        action="store_true",
+        help="leave out dekko, the code map behind NIM's call-graph tools",
+    )
+    args = parser.parse_args()
+
     print(f"Installing claude-castor from {REPO_DIR}\n")
 
     claude = find_claude()
     uv = find_uv()
 
-    register_mcp(claude, uv)
+    register_mcp(claude, uv, with_dekko=not args.no_dekko)
     install_commands()
 
     print(
@@ -108,7 +123,9 @@ def main() -> None:
         "  /castor:index     — map the codebase for reuse as context\n"
         "  /castor:review    — free second-opinion review of your changes\n"
         "  /castor:usages    — trace where a symbol is used\n"
-        "  /castor:explain   — diagnose an error against the codebase"
+        "  /castor:explain   — diagnose an error against the codebase\n"
+        "\nOptional: add NVIDIA NIM's free hosted models as a second backend —\n"
+        "see docs/nim.md, then /castor:nim-status."
     )
 
 

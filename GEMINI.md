@@ -138,9 +138,9 @@ session is project-scoped and survives restarts.
 - Long transcripts auto-compress: once a replay exceeds the budget, older turns are
   folded into a rolling summary and the last few are kept verbatim — you don't manage
   this.
-- Call `gemini_reset(cwd)` to clear the **default** session at a task boundary.
-  For named sessions, use `gemini_session_delete(cwd, name)`; list with
-  `gemini_sessions(cwd)` and inspect with `gemini_session_show(cwd, name)`.
+- Call `castor_reset(cwd)` to clear the **default** session at a task boundary.
+  For named sessions, use `castor_session_delete(cwd, name)`; list with
+  `castor_sessions(cwd)` and inspect with `castor_session_show(cwd, name)`.
 
 Pattern: run a broad `/castor:explore` first, then follow up with narrower
 `session="…"` prompts that build on what agy already learned.
@@ -241,9 +241,9 @@ exploration ties you up for the full timeout. For those, run the work in the
 background:
 
 - `gemini_start(prompt, …)` returns a job id immediately and runs agy off-thread.
-- Do other useful work, then `gemini_poll(job_id)` to collect the result (it
+- Do other useful work, then `castor_poll(job_id)` to collect the result (it
   returns `running` with elapsed time until the job finishes).
-- `gemini_jobs()` lists outstanding jobs.
+- `castor_jobs()` lists outstanding jobs.
 
 When to reach for it:
 - A single long/deep exploration where you have other things to do meanwhile.
@@ -284,8 +284,218 @@ Implications for how you call the tool:
 - A cached explore answer is "a prior good answer for this question against this
   code," not a guarantee of bit-identical regeneration. Inline-only calls are
   fully deterministic from their input.
-- Call `gemini_cache_clear` only when the user changes agy's config/default model
+- Call `castor_cache_clear` only when the user changes agy's config/default model
   or wants to reclaim disk — not as part of normal flow.
+
+---
+
+## NVIDIA NIM (optional second backend)
+
+If `gemini_status` shows `nvidia_nim: key set`, the `nim_*` tools can offload to
+NVIDIA's hosted models as well. Load their schemas with `ToolSearch` first.
+
+The user can switch the `nim_*` tools to Claude Haiku 5.5 with
+`/castor:backend haiku`. You call them the same way, but they then cost money,
+`gemini_*` calls are refused, and `model` must be left out. `nim_status` says
+which backend is active. Never flip the switch yourself.
+
+**NIM is not an agent.** It cannot read the repo, run commands, or follow
+imports — it only sees what you inline (`files`, `directory`, a diff, or text in
+the prompt). So pick the backend by the shape of the task:
+
+| Task | Use |
+|---|---|
+| Explore, index, trace usages, search by intent | agy (`gemini_*` with `cwd`) |
+| Review / security-review a diff | either; both for two independent opinions |
+| Explain an error where you can name the source files | `nim_explain_error` with `files` |
+| Summarize a file or directory that fits the inline budget | `nim_summarize` |
+| agy is rate-limited or unavailable | `nim_prompt` with the content inlined |
+| Compare two models on one question | `gemini_start` + `nim_start`, then `castor_poll` both |
+
+**Agent mode (`nim_agent`) changes this.** `nim_agent`, `nim_agent_start` and
+the tools below give NIM read-only tools run by Castor and confined to `cwd`:
+`grep`, `read_range` and `list_dir`, plus dekko's call-graph tools (`callers`,
+`symbol`, `outline`, `context`, `search`, `trace`) when dekko is installed. NIM
+can read the repo on its own but never writes to it. Prefer them over reading
+files yourself when the answer is a short list and the reading is bulk:
+
+| Task | Use |
+|---|---|
+| Find the lines a task or brief needs | `nim_scout` (`/castor:scout`) |
+| Reduce a long log to its failures | `nim_triage_log` (`/castor:triage`) |
+| Find the code that decides a FAIL or NOT ASSESSED row of a playtest log (see below) | `nim_explain_row` |
+| Mechanical edit across files (off unless `CASTOR_NIM_EDIT=1`, see below) | `nim_edit` |
+| Anything else that is read-only investigation | `nim_agent` / `nim_agent_start` |
+
+`nim_edit` uses the same read-only tools, records each edit with
+`propose_edit`, and Castor turns them into a checked patch; it never writes
+project files. It is off unless the server runs with `CASTOR_NIM_EDIT=1`: its
+stage 1 gate has not passed (run 6 on 2026-11-04 returned two patches with a
+whitespace mistake out of 33) and its live pilot has not run. Read the
+returned diff in full before `git apply <patch>`, and log each use in
+`.memories/nim-edit-pilot.md`.
+
+**`nim_first_pass_review` (`/castor:first-pass`) is weak; don't build on it.**
+In a five-review pilot on a Unity project (2026-11-02), 5 of its 25 leads held
+up, all of them repeats of what the Claude review found, 12 were wrong, and it
+caught none of the three known findings (it called one real bug correct). Use
+it at most as an occasional extra on a small diff, never as a step a review or
+pipeline waits on, and never in place of reading the diff yourself.
+
+Keep the judgment calls (rulings, design, the final review) for yourself. Each
+agent step is one NIM request, so prefer a handful of focused tasks to one huge
+one, and use `nim_agent_start` (or a role's `_start` variant, such as
+`nim_triage_log_start`) to fan out or to keep working while it runs. Every
+`path:line` is checked; one tagged `[unverified]` is a hallucination, so
+discard it. Findings and scout ranges also quote the code; Castor tags a
+quote that isn't at the cited line `[quote is at line N]` or
+`[quote not in file]`, so treat those leads as wrong or mislocated. A
+matched quote proves the location, not the claim.
+
+**Scout can hand back the text.** `nim_scout` (and its `_start`) takes
+`text`. Use `text="inline"` when you will use the ranges yourself: the
+numbered lines follow the bullets, so you don't spend a turn opening each
+range. Castor copies the text from disk after the checks, so it is exact:
+edit from it, and re-read a range only if an Edit fails to match. It is what
+a scout judged relevant, not everything the task touches. A range that failed
+a check or did not fit `text_tokens` (default 6000) stays a pointer, and the
+`[text: ...]` line counts those. A heading that says "quote found at line N
+instead" marks a range whose quote the check found elsewhere: look at line N
+if the range seems off.
+
+`text="file"` writes the same text to a pack under `.castor/packs/` and names
+it in a `[pack: ...]` line, but don't build a brief for another agent around
+one. On 2026-11-13, packs for the 20 newest NQC implementer tasks held a
+third of the files those implementers read before their first edit (scout
+cited about 3 files a task; they read about 6), so a pack mostly costs the
+reader a turn and about 6k tokens of context. In a brief, cite the ranges you
+already know as `path:start-end` instead.
+
+`nim_triage_log` (and its `_start`) takes `format="json"` for a program that
+consumes the result. Castor parses the model's usual answer, so the model is
+never asked for JSON. You get `verdict`, `totals`, `rows` (the log's FAIL and
+NOT ASSESSED rows, read by Castor from the log, not the model), `failures`
+(each with its `row`, `log_line`, `line_exists`, `what` and a checked cause:
+`cause_hint`, `cause_shown`, `cause_source`, `cause_line`), `markers` and
+`agent` stats. Errors are objects with `error` set to `rate_limited` (with
+`retry_after_s`), `failed` or `bad_input`. `verdict` is the one the answer
+states (a labelled "Verdict: ..." first, then a line that is only a verdict)
+and null when it states none clearly; `totals` is counted from the log, so
+it wins when the two disagree. There is no confidence or owner
+field: a self-rated number is not calibrated, and triage reads no code, so it
+cannot say whose bug it is.
+
+Triage answers from the log's own rows when it can. When every FAIL or NOT
+ASSESSED row states a whole reason and nothing else in the log is a failure
+marker, Castor returns those rows at once and makes no NIM request. Each
+`failures` item then has `what` set to the row's status and name and
+`cause_source` "row", `agent.steps` is 0 and `verdict` is null (take it from
+`totals`); the text form states the verdict the totals give and ends with a
+`[castor: ...]` line. Measured on NQC's guns logs (2026-11-13): this covers
+176 of the 180 logs with a failing row. On a sample of 35 of them the agent
+returned the row's own reason for 72 of 78 rows, kept no cause for 4 and
+cited a trial line for 2 (both a "timed out" line just above the row), at a
+median of 21 s a log. Pass `deep=True` when a row's reason is a dump of state
+and its trial lines may say more; a `question` always asks the agent, and
+`CASTOR_NIM_TRIAGE_DEEP=1` on the server turns the shortcut off.
+
+Triage causes are bound to the log. The agent must answer `line N: <text
+copied from line N>`, and Castor keeps the cause only when that text is on
+line N and is either the row's stated reason (the words after its name, not
+its name or the `| at:` location: `cause_source` "row") or a different line
+(`cause_source` "log"). Anything else becomes `cause_hint` "" with
+`cause_shown` false, and text mode prints "cause not shown". A reason the log
+cut off with "..." (pytest clips its summary to `AssertionEr...`) is not a
+stated reason, so the cause must be the line that shows the whole error. An
+item that cites the totals line is left out of `failures`. So `cause_hint`
+is always the log's own words, never the model's. A "row" cause only repeats
+the row's detail; a "log" cause proves where the text is, not that it
+explains the failure, so read that line before acting on it. `line_exists`
+only says the cited line number is in the log. The verdict table reprinted at
+the end of a log is not a repeat and not a marker hit. A pytest log is read
+the same way: a failure is one row, at its `FAILED path::test` summary line,
+the agent is shown that test's part of the FAILURES output under it, and the
+`-v` progress line (`path::test FAILED [ 50%]`) folds into the row and is not
+a marker hit. When two items name one row, the one with a backed cause stays.
+
+`nim_explain_row` (and its `_start`) is a locator: it finds the code that
+decides a row, and you decide whether the harness or the game is wrong.
+The free models could not read harness against game (Super right on 6 of
+32 decidable runs, Ultra on 8, mostly "game" on harness faults), so the
+tool no longer asks them to. Its site gate passed: on 21 NQC cases, Super
+named the verdict code within 3 lines on 18 and 19 of 21 over two runs,
+with no errors. When it says "not found" or cites code that does not
+decide the row, find the `verdict`/`check` call yourself. Give it the log and a row name (or a piece
+of one); Castor finds the row and hands the agent the verdict line, the
+trial lines and the script name, and the agent answers four lines: Row,
+Verdict code (`path:line`, or "not found"), Precondition (what `PRE_OK`
+tests, or "plain verdict") and Trial lines (at most 6). Then read the cited
+code and lines yourself. A PASS row, or a name that matches none or several
+rows, is an input error. Logs written before NQC stamped rows work too;
+there a name over 34 characters needs its exact name.
+`format="json"` returns the same fields parsed by Castor, with `row` and
+`verdict` from the row Castor found, and `verified` and `quote_ok` from the
+citation checks. The prompt tells the agent to use dekko, but in the first
+gate it called a dekko tool in 1 of 24 runs (grep and read_range did the
+work).
+
+**Models.** Every `nim_*` tool defaults to Nemotron 3.5 Super
+(`nvidia/nemotron-3.5-super-vl-120b-a12b`); `CASTOR_NIM_MODEL` and
+`CASTOR_NIM_AGENT_MODEL` override it. The other model worth passing is
+Nemotron 3 Ultra (`nvidia/nemotron-3-ultra-550b-a55b`):
+
+| Tool | Default | Pass Ultra when |
+|---|---|---|
+| `nim_prompt`, `nim_review`, `nim_security_review` | 3.5 Super | not as a fallback: on 2026-11-03 Ultra was rate-limited on 252 of 326 requests (Super ran 556 requests without a 429 in the same hour, 09:00; Super was itself rate-limited later that day, 158 times at 12:04-12:07; whether Ultra has a separate limit is unconfirmed). For a slow or limited Super, use the `_start` job form, which waits up to `CASTOR_NIM_JOB_MAX_WAIT` |
+| `nim_explain_error` | 3.5 Super | not as a fallback (see above); Super found every known cause in the eval, Ultra missed one secondary point |
+| `nim_summarize` | 3.5 Super | not as a fallback (see above); Ultra dropped must-have key points on 2 of 3 docs |
+| `nim_agent`, `nim_scout`, `nim_first_pass_review`, `nim_triage_log` | 3.5 Super | never: Ultra scored the same, spends every step it is given, and is about 2.5x slower |
+
+Rules of thumb:
+
+- **Privacy first.** Inlined content goes to a third party (NVIDIA). Don't send
+  secrets or anything the user hasn't cleared. Prefer agy when unsure.
+- **Respect the budget.** Prompts over `CASTOR_NIM_MAX_INPUT_CHARS` (default
+  300,000 chars) are rejected before any request; inline less or use agy.
+- Responses are research context, like agy's — verify specific claims.
+- Run `nim_models` (with a `query`) before passing `model`; ids change. Omit
+  `model` to use the configured default.
+- A "try again in Ns" or rate-limited error means NIM's free tier is saturated:
+  fall back to agy or wait; don't retry in a loop.
+- Sessions are shared across backends (same `session` name, needs `cwd`).
+
+---
+
+## Runs (`castor_run_start`)
+
+Use `castor_run_start` for a long suite command (a playtest suite, a
+nightly check) instead of a subagent or a shell that waits on it: Castor
+watches the run, and `castor_poll("run-...")` returns progress, then the
+verdict, failing rows, the verdict table, flags and a triage of the log.
+It is not a shell. The project must commit `.castor/run.json` naming the
+scripts it allows, and the user must list the root in `CASTOR_RUN_ROOTS`;
+without both it refuses, and the refusal says which key is missing.
+
+- Pass the script and its arguments as list items; nothing is parsed by a
+  shell.
+- Set `expect_minutes` honestly: past it plus the config's grace, the
+  config's overdue command runs once (a dialog check, say) and the run
+  keeps going.
+- Pass `env={"ROWS": "f11"}` to set variables for one run (a row filter,
+  say). Only names the project lists in `env_allow` are accepted; a
+  refusal names the allowed ones.
+- Castor never kills a run. `stopped` (a stop flag) and `gave_up`
+  (`max_hours`) mean Castor stopped watching; the result gives the `pid`
+  and the decision is yours.
+- `castor_runs` lists the runs on record; poll the ids you still need.
+
+`castor_compare_runs` puts two or more suite logs side by side (`/castor:compare`):
+it says which rows regressed, which are flaky, which keep failing, and shows
+the trial lines that changed. A row first seen in a later run is `new`, not
+`missing`. Pass `same_code=True` when no fix landed
+between the runs, so a row that both passed and failed counts as flaky.
+No model reads the table: whether a flaky row is the harness or the game is
+your call, from the trial lines and the code.
 
 ---
 
@@ -307,12 +517,15 @@ Implications for how you call the tool:
 | Need raw output | `gemini_prompt` with `raw=True` |
 | Explore safely (project stays read-only) | `gemini_prompt` with `sandbox=True` + `cwd` |
 | Follow-up on the same codebase | `gemini_prompt` with `session="…"` (+ `cwd`) |
-| Long job — keep working meanwhile | `gemini_start`, then `gemini_poll` |
+| Long job — keep working meanwhile | `gemini_start`, then `castor_poll` |
 | Fan-out across subtrees | several `gemini_start`, then poll each |
-| Check on background jobs | `gemini_jobs` |
-| Clear the default session | `gemini_reset` with `cwd` |
+| Check on background jobs | `castor_jobs` |
+| Clear the default session | `castor_reset` with `cwd` |
 | Force a fresh run (skip cache) | `gemini_prompt` with `use_cache=False` |
-| Clear all cached responses | `gemini_cache_clear` |
+| Second opinion on a diff from another model | `nim_review` / `nim_security_review` with `cwd` |
+| Offload inline-able work to NVIDIA NIM | `nim_prompt` with `files` |
+| Check NIM setup | `nim_status` |
+| Clear all cached responses | `castor_cache_clear` |
 | Pick a specific model | `gemini_prompt` with `model=...` |
 | See available models | `gemini_models` |
 | agy CLI not working | `gemini_status` |
