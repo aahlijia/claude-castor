@@ -132,10 +132,15 @@ def _clean_lines(lines: list[str]) -> list[str]:
     return [ln.replace("\r", "") for ln in lines]
 
 
-def _verdict_line_index(lines: list[str], stamp: int) -> int | None:
-    """Finds the nearest non-empty line above a stamp line."""
-    for i in range(stamp - 1, -1, -1):
-        if lines[i].strip():
+def _verdict_line_index(
+    lines: list[str], stamp: int, prev_stamp: int, status: str, name: str
+) -> int | None:
+    """Finds the nearest verdict line for `name` between two stamps.
+
+    A suite can print more output between a verdict and its stamp.
+    """
+    for i in range(stamp - 1, prev_stamp, -1):
+        if lines[i].startswith(status) and name in lines[i][len(status) :]:
             return i
     return None
 
@@ -153,15 +158,11 @@ def _stamped_row(
         return None
     status = match.group(1).replace("_", " ")
     name = match.group(2)
-    idx = _verdict_line_index(lines, stamp)
-    if idx is None or idx <= prev_stamp:
+    idx = _verdict_line_index(lines, stamp, prev_stamp, status, name)
+    if idx is None:
         return None
     text = lines[idx]
-    if not text.startswith(status):
-        return None
     at = text.find(name, len(status))
-    if at < 0:
-        return None
     detail = text[at + len(name) :].strip()
     first = prev_stamp + 2
     block = (first, idx) if first <= idx else None

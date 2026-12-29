@@ -10,6 +10,9 @@ from typing import Any
 
 import httpx
 
+from castor import (
+    claude,
+)
 from castor.app import (
     logger,
 )
@@ -407,12 +410,40 @@ def _nim_pause_before_retry(
         time.sleep(min(delay, NIM_BACKOFF_MAX))
 
 
+def _claude_request(payload: dict) -> tuple[Any, str | None]:
+    """Run one chat payload on Claude Haiku and record its usage."""
+    started = time.monotonic()
+    data, error = claude.send(payload)
+    failure = _NimFailure("claude", False, error) if error else None
+    _nim_usage_record(payload, data, failure, started)
+
+    return data, error
+
+
 def _nim_request(
     method: str,
     path: str,
     payload: dict | None = None,
     keys: list[str] | None = None,
     read_timeout: float | None = None,
+) -> tuple[Any, str | None]:
+    """Run one call on the backend its model belongs to.
+
+    Returns:
+        (parsed JSON, None) on success, or (None, bracketed error).
+    """
+    if payload and payload.get("model") == claude.CLAUDE_MODEL:
+        return _claude_request(payload)
+
+    return _nim_attempts(method, path, payload, keys, read_timeout)
+
+
+def _nim_attempts(
+    method: str,
+    path: str,
+    payload: dict | None,
+    keys: list[str] | None,
+    read_timeout: float | None,
 ) -> tuple[Any, str | None]:
     """Admit, send and retry one NIM call.
 

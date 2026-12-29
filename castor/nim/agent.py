@@ -42,9 +42,9 @@ from castor.nim.config import (
     NIM_DEFAULT_MAX_TOKENS,
     NIM_DEFAULT_TEMPERATURE,
     NIM_TRACES_DIR,
-    _nim_api_keys,
+    _nim_default_model,
     _nim_env,
-    _nim_missing_key_error,
+    _nim_setup_error,
 )
 from castor.nim.edit_tools import (
     NIM_AGENT_EDIT_NOTE,
@@ -72,6 +72,9 @@ from castor.nim.transport import (
     _nim_request,
     _nim_stream_fields,
     _reset_client,
+)
+from castor.switch import (
+    haiku_on,
 )
 
 
@@ -1415,6 +1418,18 @@ def _agent_opening(
     return tools, messages
 
 
+def _agent_turn(message: dict, calls: list[dict]) -> dict:
+    """The transcript entry for a reply that made tool calls."""
+    turn = {
+        "role": "assistant",
+        "content": message.get("content") or "",
+        "tool_calls": calls,
+    }
+    if "_claude_content" in message:  # Claude needs its thinking sent back
+        turn["_claude_content"] = message["_claude_content"]
+    return turn
+
+
 def _nim_agent_loop(
     task: str,
     root: Path,
@@ -1471,13 +1486,7 @@ def _nim_agent_loop(
             return ok, text, stats
         for position, call in enumerate(calls):
             call.setdefault("id", f"call_{step}_{position}")
-        messages.append(
-            {
-                "role": "assistant",
-                "content": message.get("content") or "",
-                "tool_calls": calls,
-            }
-        )
+        messages.append(_agent_turn(message, calls))
         results = _agent_step_results(
             root, calls, seen, frozenset(names), edits
         )
@@ -1700,7 +1709,11 @@ def _nim_agent_model() -> str:
 
     CASTOR_NIM_AGENT_MODEL wins; a changed CASTOR_NIM_MODEL (a self-hosted
     endpoint, say) is followed as before; otherwise NIM_AGENT_DEFAULT_MODEL.
+    The switch to Claude Haiku overrides all three.
     """
+    if haiku_on():
+        return _nim_default_model()
+
     return (
         os.environ.get("CASTOR_NIM_AGENT_MODEL", "").strip()
         or os.environ.get("CASTOR_NIM_MODEL", "").strip()
@@ -1710,6 +1723,9 @@ def _nim_agent_model() -> str:
 
 def _nim_agent_step_model() -> str | None:
     """Model for agent tool steps (CASTOR_NIM_AGENT_STEP_MODEL), if set."""
+    if haiku_on():
+        return None
+
     return os.environ.get("CASTOR_NIM_AGENT_STEP_MODEL", "").strip() or None
 
 
@@ -1743,8 +1759,9 @@ def _run_nim_agent(
     root = Path(cwd).expanduser()
     if not root.is_dir():
         return f"[Error: cwd {cwd!r} is not a directory.]", {}
-    if not _nim_api_keys():
-        return _nim_missing_key_error(), {}
+    setup_error = _nim_setup_error(model)
+    if setup_error:
+        return setup_error, {}
     root = root.resolve()
     steps = min(
         max(1, max_steps or NIM_AGENT_DEFAULT_STEPS), NIM_AGENT_MAX_STEPS

@@ -68,7 +68,10 @@ its own Castor) poll one run, only one watches it.
 `castor_poll` on a run id returns progress (`run`, `status`, `elapsed_s`,
 `pid`, `flags`, `overdue`) and then the result: `status` (`done`,
 `stopped`, `gave_up`, `lost`), `command`, `cwd`, `exit_code`, `wall_s`,
-`verdict` (exit 0 passed, 1 failed, 2 inconclusive, else from the totals),
+`verdict` (exit 0 passed, 1 failed, 2 inconclusive, else from the totals;
+exit 0 with no totals and no verdict rows is inconclusive; a run killed by
+a signal, exit below 0 or above 128, is failed if a failure was printed,
+else inconclusive),
 `totals`, `rows` (FAIL and NOT ASSESSED rows, from the printed log when it
 resolves inside the root, else from the console), `table` (the last
 `--- verdicts ---` block), `log`, `flags`, `overdue`, `triage` (phase 1's

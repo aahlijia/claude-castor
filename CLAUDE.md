@@ -59,6 +59,8 @@ every `@mcp.tool()` on the shared `mcp` object, then runs it. The code:
 |---|---|
 | `castor/app.py` | Logging, `--log-file`, the `mcp` object, `_register_gated`, status-line registry |
 | `castor/common.py` | Shared helpers: review prompts, file inlining, git, response cache, project state, sessions, `_assemble_prompt` |
+| `castor/switch.py` | The NIM or Claude Haiku switch file; also the script `/castor:backend` runs |
+| `castor/claude.py` | Claude Haiku: pricing, monthly cap, Messages API adapter; `nim/transport.py` routes to it by model name |
 | `castor/jobs.py` | Background job table, worker (`_run_job`), poller and ok-prefix registries |
 | `castor/logs.py` | Suite log parsing: `LogFormat`, verdict rows, totals, `RUN_CONFIG_FILE` |
 | `castor/tools.py` | Tools every backend shares: `castor_poll`, `castor_jobs`, sessions, cache clear |
@@ -82,15 +84,16 @@ every `@mcp.tool()` on the shared `mcp` object, then runs it. The code:
 | `castor/run/compare.py` | `castor_compare_runs` |
 | `castor/_namespace.py` | Test and eval support only: one `server`-like view over all modules |
 
-`app`, `common`, `jobs` and `logs` import no other castor module, and `tools`
-imports only those. `castor/agy` and `castor/nim` never import each other or the
+`app`, `common`, `jobs`, `logs` and `switch` import no other castor module, and
+`tools` and `claude` import only those. `castor/agy` and `castor/nim` never import each other or the
 run tier; they plug in through `_register_status_line`, `_register_poller` and
 `_register_job_ok_prefix`. The one exception is `_run_triage` in `run/tier.py`,
 which imports NIM inside the function so runs work without it.
 `tests/test_separation.py` enforces these rules.
 
 Tests: `tests/test_agy.py` (agy against a fake subprocess), `tests/test_nim.py`
-(NIM against a local stub server), `tests/test_run.py` (run tier, compare,
+(NIM against a local stub server), `tests/test_claude.py` (the Haiku switch
+against a local stub), `tests/test_run.py` (run tier, compare,
 `log_format`), `tests/test_nim_eval.py` (the eval script),
 `tests/test_usage_audit.py` and `tests/test_pack_replay.py` (the transcript
 scripts), `tests/test_separation.py` (the import rules). Most read and patch names through

@@ -87,7 +87,10 @@ def install_commands() -> None:
     remove_legacy_commands()
     for src in sorted(COMMANDS_SRC.glob("*.md")):
         dest = COMMANDS_DEST / src.name
-        shutil.copy(src, dest)
+        text = src.read_text(encoding="utf-8")
+        dest.write_text(
+            text.replace("{CASTOR_DIR}", str(REPO_DIR)), encoding="utf-8"
+        )
         print(f"  /castor:{src.stem}")
 
     shutil.copy(GEMINI_MD_SRC, GEMINI_MD_DEST)

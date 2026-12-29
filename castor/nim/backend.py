@@ -7,6 +7,9 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 
+from castor import (
+    claude,
+)
 from castor.app import (
     _register_status_line,
     logger,
@@ -50,6 +53,7 @@ from castor.nim.config import (
     _nim_default_model,
     _nim_env,
     _nim_missing_key_error,
+    _nim_setup_error,
     _nim_url_error,
 )
 from castor.nim.limits import (
@@ -68,6 +72,9 @@ from castor.nim.records import (
 from castor.nim.transport import (
     _nim_request,
     _nim_stream_fields,
+)
+from castor.switch import (
+    haiku_on,
 )
 
 
@@ -169,8 +176,9 @@ def _run_nim(
         a legitimate answer that starts with a bracket from being treated
         as a failure.
     """
-    if not (keys or _nim_api_keys()):
-        return False, _nim_missing_key_error()
+    setup_error = None if keys else _nim_setup_error(model)
+    if setup_error:
+        return False, setup_error
     if not 0 <= temperature <= 2:
         return False, "[Error: temperature must be between 0 and 2.]"
     if max_tokens <= 0:
@@ -545,6 +553,11 @@ def nim_models(query: str | None = None) -> str:
     Returns:
         One model id per line with a count header, or a bracketed error.
     """
+    if haiku_on():
+        return (
+            f"Castor is switched to Claude Haiku: {claude.CLAUDE_MODEL} only."
+        )
+
     data, error = _nim_request("GET", "/models")
     if error:
         return error
@@ -603,6 +616,36 @@ def nim_usage(days: int = 7) -> str:
     return "\n".join(lines)
 
 
+def _claude_status(verify: bool) -> str:
+    """nim_status while the switch is on Haiku."""
+    error = claude.setup_error()
+    if error:
+        return f"NOT CONFIGURED: {error}"
+
+    if verify:
+        ok, text = _run_nim(
+            None,
+            "Reply with exactly the word: OK",
+            claude.CLAUDE_MODEL,
+            0,
+            NIM_VERIFY_MAX_TOKENS,
+        )
+        if not ok:
+            return f"NOT READY: {text}"
+    try:
+        spend = f"${claude.month_spend():.4f} of ${claude.monthly_cap():.2f}"
+    except (OSError, ValueError) as exc:
+        return f"NOT READY: [Claude is refusing to spend: {exc}.]"
+
+    return (
+        f"READY: Claude Haiku{'' if verify else ' (key not verified)'}\n"
+        f"model: {claude.CLAUDE_MODEL}\n"
+        f"base_url: {claude.base_url()}\n"
+        f"spent_this_month: {spend} (cap: {claude.CAP_ENV})\n"
+        "switch: /castor:backend nim goes back to NVIDIA NIM"
+    )
+
+
 @mcp.tool()
 def nim_status(verify: bool = True) -> str:
     """Check NVIDIA NIM configuration, key validity and rate-limit state.
@@ -610,7 +653,8 @@ def nim_status(verify: bool = True) -> str:
     Run before first use or when troubleshooting. With verify=True
     (default) it sends one tiny completion to prove the key and default
     model work — this spends one free-tier request; pass verify=False to
-    skip it. The API key itself is never printed.
+    skip it. The API key itself is never printed. When the user has switched
+    castor to Claude Haiku, this reports that backend and its spend instead.
 
     Args:
         verify: Whether to make a 1-request completion to validate the
@@ -619,6 +663,9 @@ def nim_status(verify: bool = True) -> str:
     Returns:
         A status report starting with READY, NOT CONFIGURED, or NOT READY.
     """
+    if haiku_on():
+        return _claude_status(verify)
+
     keys = _nim_api_keys()
     if not keys:
         return (
@@ -692,6 +739,9 @@ def nim_status(verify: bool = True) -> str:
 
 def _nim_status_line() -> str:
     """One-line NVIDIA NIM summary for gemini_status (no network call)."""
+    if haiku_on():
+        return "\nbackend: Claude Haiku (gemini_* model calls are refused)"
+
     count = len(_nim_api_keys())
     if not count:
         return "\nnvidia_nim: not configured (optional; see nim_status)"

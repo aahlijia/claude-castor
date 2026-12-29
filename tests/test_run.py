@@ -783,8 +783,44 @@ def test_run_start_and_poll_end_to_end(project, fast, started):
     started.append(server._run_record_read(match.group(1)))
     final = _poll_json(match.group(1))
     assert final["status"] == "done" and final["exit_code"] == 0
-    assert final["verdict"] == "passed"
+    assert final["verdict"] == "inconclusive"
     assert final["command"] == ["t/ok.sh", "a b"]
+
+
+@pytest.mark.parametrize(
+    ("body", "verdict"),
+    [
+        ("echo 'no results here'\n", "inconclusive"),
+        (f"echo '{_row('PASS', 'tops: a', '3 of 3')}'\n", "passed"),
+        ("echo 'total 2, fail 0, not assessed 0'\n", "passed"),
+        ("echo 'no results here'\nexit 1\n", "failed"),
+    ],
+)
+def test_exit_0_passes_only_with_a_result(
+    project, fast, started, body, verdict
+):
+    _script(project / "t" / "suite.sh", body)
+    out = _poll_json(_tool_start(project, started, ["t/suite.sh"]))
+    assert out["verdict"] == verdict
+
+
+@pytest.mark.parametrize("end", ["kill -TERM $$", "exit 143"])
+@pytest.mark.parametrize(
+    ("printed", "verdict"),
+    [
+        ("total 2, fail 0, not assessed 0", "inconclusive"),
+        ("no results here", "inconclusive"),
+        ("total 2, fail 1, not assessed 0", "failed"),
+        (_row("FAIL", "tops: b", "1 of 3"), "failed"),
+    ],
+)
+def test_killed_run_never_passes(
+    project, fast, started, end, printed, verdict
+):
+    _script(project / "t" / "suite.sh", f"echo '{printed}'\n{end}\n")
+    out = _poll_json(_tool_start(project, started, ["t/suite.sh"]))
+    assert out["exit_code"] in (-15, 143)
+    assert out["verdict"] == verdict
 
 
 def test_run_start_takes_a_label(project, fast, started):
@@ -830,7 +866,7 @@ def test_castor_runs_lists_newest_first(project, fast, started):
     lines = server.castor_runs(str(project)).splitlines()
     assert [ln.split()[0] for ln in lines] == [second, first]
     assert lines[0].split()[1] == "done"
-    assert lines[0].endswith(" passed")
+    assert lines[0].endswith(" inconclusive")
     assert "ok.sh x" in lines[0]
     assert server.castor_runs().splitlines()[0].startswith(second)
 

@@ -4,6 +4,13 @@ import os
 import re
 from urllib.parse import urlparse
 
+from castor import (
+    claude,
+)
+from castor.switch import (
+    haiku_on,
+)
+
 
 NIM_DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
 
@@ -229,6 +236,9 @@ def _nim_base_url() -> str:
 
 def _nim_default_model() -> str:
     """Return the model used when a call names none."""
+    if haiku_on():
+        return claude.CLAUDE_MODEL
+
     return os.environ.get("CASTOR_NIM_MODEL", "").strip() or NIM_DEFAULT_MODEL
 
 
@@ -257,6 +267,26 @@ def _nim_missing_key_error() -> str:
         "user -e NVIDIA_API_KEY=nvapi-... claude-castor ...`. Create a key "
         f"at {NIM_KEYS_URL}. Run `nim_status` to verify.]"
     )
+
+
+def _nim_setup_error(model: str | None = None) -> str | None:
+    """Why the active backend cannot run a call, or None.
+
+    `model` is the one the caller named, if any: a model of the backend
+    that is switched off is refused rather than swapped in silence.
+    """
+    if haiku_on():
+        if model and model != claude.CLAUDE_MODEL:
+            return (
+                "[Castor is switched to Claude Haiku, so it won't run "
+                f"{model}. Leave `model` out; the user switches back with "
+                "/castor:backend nim.]"
+            )
+        return claude.setup_error()
+
+    if model == claude.CLAUDE_MODEL:
+        return claude.OFF_MESSAGE
+    return None if _nim_api_keys() else _nim_missing_key_error()
 
 
 def _nim_redact(text: str, key: str | None) -> str:

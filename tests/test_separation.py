@@ -18,6 +18,8 @@ PACKAGE = ROOT / "castor"
 
 NEUTRAL = (
     "castor.app",
+    "castor.switch",
+    "castor.claude",
     "castor.common",
     "castor.jobs",
     "castor.logs",
@@ -146,7 +148,16 @@ def test_nim_infrastructure_imports_one_way(module, allowed):
 
 
 @pytest.mark.parametrize(
-    "name", ["app.py", "common.py", "jobs.py", "logs.py", "tools.py"]
+    "name",
+    [
+        "app.py",
+        "claude.py",
+        "common.py",
+        "jobs.py",
+        "logs.py",
+        "switch.py",
+        "tools.py",
+    ],
 )
 def test_neutral_modules_name_no_backend(name):
     for module, line in _castor_imports(PACKAGE / name):

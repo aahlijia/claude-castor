@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Claude Haiku switch.** `/castor:backend haiku` runs every `nim_*` tool on
+  Claude Haiku 5.5 with a Console API key (`CASTOR_CLAUDE_API_KEY`), under a
+  monthly spend cap ($5 by default); `/castor:backend nim` goes back to free
+  NIM. `gemini_*` model calls are refused while Haiku is on. Adds the
+  `anthropic` package.
 - **Review context built by Castor.** `nim_first_pass_review` now sends the
   numbered new-file lines around every hunk and where the functions the diff
   touches are used, so the model starts with what it used to spend most of its
@@ -108,6 +113,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.asset` and similar) when it walks a repo or builds its file list, and
   `list_dir` hides `.meta` files. In a Unity project they had crowded the
   code out of the file list. A path named directly is still readable.
+
+### Fixed
+
+- **Failing rows no longer vanish.** A verdict row was dropped when the suite
+  printed anything between its verdict line and its `@case` stamp, so a failed
+  run could show no failing row and skip triage.
+- **Exit 0 with no results is `inconclusive`, not `passed`.** This applies to a
+  run whose output has no totals line and no verdict rows.
+- **A killed run is never `passed`.** A run ended by a signal took its verdict
+  from the totals printed so far. It is now `failed` if a failure was printed,
+  else `inconclusive`.
 
 ## [0.7.1] - 2026-10-26
 

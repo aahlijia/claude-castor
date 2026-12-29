@@ -28,6 +28,9 @@ from castor.common import (
     _repo_fingerprint,
     _session_prefix,
 )
+from castor.switch import (
+    haiku_on,
+)
 
 
 def _is_side_effect_free(trust: bool, session: str | None) -> bool:
@@ -656,6 +659,12 @@ def _dispatch(
     Returns:
         agy's response, a cached response, or a bracketed error string.
     """
+    if haiku_on():
+        return (
+            "[Castor is switched to Claude Haiku, so gemini_* calls are off. "
+            "Use the matching nim_* tool; the user switches back with "
+            "/castor:backend nim.]"
+        )
     if trust and not cwd:
         logger.warning("dispatch: trust=True but cwd is missing")
         return (
